@@ -56,7 +56,8 @@ jobs:
         run: |
           set -euo pipefail
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
-          if curl -fsS https://index.crates.io/ca/rg/cargo-knife | grep -q "\"vers\":\"$version\""; then
+          published=$(curl -fsS https://index.crates.io/ca/rg/cargo-knife)
+          if grep -q "\"vers\":\"$version\"" <<< "$published"; then
             echo "cargo-knife $version is already on crates.io."
           else
             cargo publish --locked --no-verify
