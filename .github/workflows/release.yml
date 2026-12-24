@@ -1,0 +1,67 @@
+name: Release
+
+# Publishes cargo-knife to crates.io through trusted publishing (OIDC, no token) when main is pushed to production.
+# Set the version in Cargo.toml and Cargo.lock on main, then `git push origin main:production`. A version that is
+# already there is not published again, but the run still shows whether crates.io accepts this workflow. It knows the
+# workflow by the name of this file: see Settings, Trusted Publishing on the page of the crate.
+on:
+  push:
+    branches:
+      - production
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the crate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require commit on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::Release commit $GITHUB_SHA is not contained in origin/main."
+            exit 1
+          }
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo test --locked
+      - run: cargo package --locked
+
+  publish:
+    name: Publish the crate
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      # For the tag.
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      # The other job has compiled the package. Here nothing but Cargo runs, because it has the token.
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          set -euo pipefail
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if curl -fsS https://index.crates.io/ca/rg/cargo-knife | grep -q "\"vers\":\"$version\""; then
+            echo "cargo-knife $version is already on crates.io."
+          else
+            cargo publish --locked --no-verify
+          fi
+          if ! git rev-parse --quiet --verify "refs/tags/v$version" > /dev/null; then
+            git tag "v$version"
+            git push origin "v$version"
+          fi
