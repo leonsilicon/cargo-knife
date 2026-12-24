@@ -200,16 +200,15 @@ impl Unit {
                     return Ok(ExitCode::from(1));
                 }
                 done.read(&file_of(&hidden, &suffix, "d"), false)?;
-                let kind = if links { "rlib" } else { "rmeta" };
-                let library = file_of(&hidden, &suffix, kind);
-                let library = library.with_file_name(format!(
-                    "lib{}",
-                    library.file_name().unwrap_or_default().display()
-                ));
-                earlier = vec![
-                    "--extern".to_string(),
-                    format!("{EARLIER}={}", library.display()),
-                ];
+                earlier.clear();
+                // Both files, as Cargo does: the newer versions of it leave what the compiler reads out of the rlib.
+                for (kind, output) in [("rlib", "link"), ("rmeta", "metadata")] {
+                    if self.emits(output) {
+                        let library = hidden.join(format!("lib{name}{extra}{suffix}.{kind}"));
+                        let library = format!("{EARLIER}={}", library.display());
+                        earlier.extend(["--extern".to_string(), library]);
+                    }
+                }
                 earlier.extend(self.folders_of_dependencies());
             } else {
                 earlier.clear();

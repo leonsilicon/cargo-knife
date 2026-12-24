@@ -7,15 +7,20 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Nightly Cargo gives the compiler other options, such as to leave metadata out of libraries.
+        toolchain: [stable, nightly]
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component clippy,rustfmt && rustup default ${{ matrix.toolchain }}
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             target
-          key: cargo-knife-${{ hashFiles('Cargo.lock') }}
+          key: cargo-knife-${{ matrix.toolchain }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
